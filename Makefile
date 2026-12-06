@@ -13,7 +13,7 @@
 
 BUILD := build
 
-.PHONY: all build stage dmg app clean version upstream-version icons check
+.PHONY: all build stage dmg app clean version upstream-version icons check release-dmg notarize
 
 all: build
 
@@ -28,6 +28,16 @@ app: stage
 
 dmg: app
 	@./scripts/build-dmg.sh
+
+# Build a signed installer locally, then notarize it using the Mac's Keychain.
+release-dmg:
+	@test -n "$$ZTARC_CODE_SIGN_IDENTITY" && test "$$ZTARC_CODE_SIGN_IDENTITY" != "-" || { echo 'Set ZTARC_CODE_SIGN_IDENTITY to a Developer ID Application identity.' >&2; exit 1; }
+	@$(MAKE) build
+	@$(MAKE) notarize
+
+# Finish an existing signed build without rebuilding it or resubmitting it.
+notarize:
+	@bash ./scripts/notarize-dmg.sh
 
 # Stage and audit without building. The whole rebrand is checkable this way on a
 # machine with no Xcode and no Go, which is most of what changes here.

@@ -45,8 +45,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make build
 
 ## What works, and what does not
 
-**This build is not signed.** It is ad-hoc signed, because an arm64 binary with
-no signature at all will not execute — but it carries no Developer ID.
+**The default local and CI test builds are ad-hoc signed.** Release builds
+use Developer ID signing and Apple notarization on the release Mac.
 
 That means **the tunnel does not work**. macOS validates the restricted
 `com.apple.developer.*` entitlements against a provisioning profile or the
@@ -171,16 +171,15 @@ looking for, and what breaks without it.
 
 ## Releasing
 
-```sh
-make version          # brand/version.env is the source of truth
-git tag v0.14.0.2
-git push --tags
-```
+Run `make release-dmg` on the release Mac with the Developer ID identity and
+both provisioning profiles configured. It builds, signs, and notarizes the DMG,
+then verifies the installer and writes the final SHA-256 checksum. Publish the
+verified DMG and checksum to a GitHub Release from the same commit.
 
-CI refuses a tag that disagrees with `brand/version.env`, and refuses a build
-whose submodule pin disagrees with the `UPSTREAM` it claims. A release whose
-page, filename and `Info.plist` state three different numbers is worse than no
-release; to publish a fix on the same upstream base, bump `BUILD` first.
+GitHub Actions builds ad-hoc CI artifacts for pull requests and pushes to
+`main`. Release credentials stay in the Mac's Keychain. The release version
+comes from `brand/version.env`. Bump `BUILD` for a new release on the same
+upstream version. See [local release steps](docs/apple-signing.md#publish-a-local-release).
 
 ## 0.14.0.1 upstream update
 
@@ -207,7 +206,8 @@ does not resolve the signing and tunnel limitation described above.
 
 ## Known gaps
 
-- **Not signed or notarized.** See above. This is the one that matters.
+- **Ad-hoc builds cannot activate the tunnel.** Use a Developer ID build for
+  device testing.
 - **The wordmark is 240×60.** `brand/assets` generates the logo imageset from
   the same artwork the Windows client ships, which has no larger version. It
   will be soft on a Retina display. Regenerate from vector art when there is

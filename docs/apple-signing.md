@@ -150,6 +150,44 @@ and Gatekeeper assessments of the DMG and its bundled app all passed.
 The final DMG's SHA-256 is
 `136351f27b9c6525e2eb63f54aafc9e8c7ff82739d5258945a5285200e7db6db`.
 
+## Publish a local release
+
+Commit the release source and version before building. Use the Developer ID
+identity and profile variables in [Build](#build) with the local
+`ZTARC-Notary` Keychain profile. Build the final installer on this Mac:
+
+```sh
+make release-dmg
+```
+
+This builds and signs the app, PacketTunnel and DMG, submits the signed disk image
+to Apple, staples the ticket after acceptance, and verifies Gatekeeper for both
+the DMG and the app inside it. The checksum covers the stapled disk image.
+If interrupted after submission, run `make notarize` to resume using the same
+DMG and submission ID. Set `ZTARC_NOTARY_PROFILE` for a different Keychain
+profile.
+
+After verification, use the version from the same commit and upload its
+verified artifacts. Run from the repository root with GitHub CLI authenticated.
+
+```sh
+version="$(make -s version)"
+tag="v$version"
+dmg="ztarc-$version.dmg"
+(cd build && shasum -a 256 -c "$dmg.sha256") &&
+git diff --quiet HEAD &&
+git tag -a "$tag" -m "ZTARC $version" HEAD &&
+git push origin "refs/tags/$tag" &&
+gh release create "$tag" --verify-tag --title "ZTARC $version" \
+    --notes "Developer ID signed and Apple-notarized macOS installer." \
+    "build/$dmg" "build/$dmg.sha256"
+```
+
+The tag identifies the exact source, including the pinned upstream submodule.
+If release creation fails after the tag is pushed, retry the `gh release create`
+command with the same tag and files. The Actions workflow builds ad-hoc CI
+artifacts for pull requests and `main` without using signing credentials.
+
 ## References
 
 - [Developer ID certificates: required Account Holder role](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)
