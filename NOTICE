@@ -34,12 +34,11 @@ made to the tunnel, the protocol, or the cryptography.
     replaced. Two onboarding screenshots showing the upstream product were
     removed along with the views that displayed them.
 
-3.  iOS. The two iOS targets were removed from the Xcode project. ZTARC ships a
-    macOS client.
+3.  iOS. The iOS app, tunnel and Live Activity targets and their source files
+    were removed from the Xcode project. ZTARC ships a macOS client.
 
-4.  Default server. The login window defaults to https://console.ztarc.io
-    instead of the upstream vendor's hosted service, which ZTARC has no access
-    to and does not operate.
+4.  Login. Add Account starts device login at https://console.ztarc.io
+    immediately. Renewing an existing account uses its saved server.
 
 5.  Legal links. Links to the upstream vendor's Terms of Service and Privacy
     Policy were removed, together with two lines asking the user to agree to
@@ -57,6 +56,10 @@ made to the tunnel, the protocol, or the cryptography.
 7.  Build configuration. The upstream vendor's Apple Developer team identifier
     and provisioning profile names were removed, and the Sparkle dependency was
     pinned to an exact version rather than a range.
+
+8.  CLI installer. The upstream CLI downloader, install window and menu entry
+    were removed. ZTARC does not publish a compatible CLI distribution. The
+    companion socket follows ZTARC's separate account store and keychain.
 
 
 THIRD-PARTY COMPONENTS

@@ -44,6 +44,14 @@ hdiutil create \
     -imagekey zlib-level=9 \
     -ov -quiet "$OUT"
 
+# Developer ID distributions need their own signature on the outer container.
+# The checksum below must describe this final, signed image.
+if [ "${ZTARC_CODE_SIGN_IDENTITY:--}" != "-" ]; then
+    codesign --force --sign "$ZTARC_CODE_SIGN_IDENTITY" --timestamp \
+        --identifier "$BRAND_BUNDLE_ID.dmg" "$OUT"
+    codesign --verify --strict "$OUT"
+fi
+
 # The /Applications alias must survive as a symlink; if hdiutil ever dereferences
 # it the image ships a copy of the user's Applications folder, which is both
 # enormous and wrong. Cheap to check, catastrophic to miss.

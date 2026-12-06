@@ -83,7 +83,11 @@ shopt -u nullglob
 # ── 2. strip iOS ──────────────────────────────────────────────────────────────
 echo "strip  iOS targets"
 "$ROOT/scripts/strip-ios.py" "$DST/Pangolin.xcodeproj/project.pbxproj"
-rm -rf "$DST/Pangolin/iOS" "$DST/PacketTunnel/iOS"
+rm -rf "$DST/Pangolin/iOS" "$DST/PacketTunnel/iOS" \
+       "$DST/PangolinLiveActivity" "$DST/Pangolin/Shared/LiveActivity"
+# No ZTARC CLI distribution exists. The patch removes its menu and window;
+# delete the downloader too so it cannot install the upstream binary as ours.
+rm -f "$DST/Pangolin/macOS/CLIInstaller.swift" "$DST/Pangolin/macOS/UI/CLIInstallWindow.swift"
 rm -f "$DST/Pangolin.xcodeproj/xcshareddata/xcschemes/PangoliniOS.xcscheme" \
       "$DST/Pangolin.xcodeproj/xcshareddata/xcschemes/PacketTunneliOS.xcscheme"
 
@@ -122,6 +126,13 @@ mv "$DST/$BRAND_NAME/Assets.xcassets/${BRAND_NAME}MenuBarIcon.imageset/PangolinM
    "$DST/$BRAND_NAME/Assets.xcassets/${BRAND_NAME}MenuBarIcon.imageset/${BRAND_NAME}MenuBarIcon.png"
 for f in "$DST/$BRAND_NAME/Assets.xcassets/${BRAND_NAME}Logo.imageset/"pangolin-logo-*.png; do
     mv "$f" "${f/pangolin-logo-/ztarc-logo-}"
+done
+# New shared logging and App Intents files are named in synchronized-group
+# membership exceptions. Their paths must match the names sed wrote there.
+find "$DST/$BRAND_NAME/Shared" -name 'Pangolin*.swift' -type f -print0 |
+while IFS= read -r -d '' file; do
+    name="$(basename "$file")"
+    mv "$file" "$(dirname "$file")/${name/Pangolin/$BRAND_NAME}"
 done
 
 # ── 4b. version ───────────────────────────────────────────────────────────────

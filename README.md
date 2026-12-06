@@ -20,21 +20,28 @@ upstream/ ──stage──▶ build/src ──▶ audit ──▶ make ──�
 
 ```sh
 git submodule update --init
-make build              # → build/ZTARC.app and build/ztarc-0.11.1.1.dmg
+make build              # → build/ZTARC.app and build/ztarc-0.14.0.2.dmg
 make check              # stage and audit only — no Xcode or Go needed
-make version            # 0.11.1.1
-make upstream-version   # mac-0.11.1
+make version            # 0.14.0.2
+make upstream-version   # mac-0.14.0
 make icons              # regenerate brand/assets (rarely needed)
 make clean
 ```
 
-Needs **Xcode 26** (the project is `objectVersion = 77`) and the Go version in
-`upstream/PangolinGo/.go-version`. Command Line Tools alone are not enough;
+Needs **Xcode 26.2 or newer** and **Go 1.26 or newer**, as declared in
+`upstream/PangolinGo/go.mod` (the upstream `.go-version` file is stale).
+Command Line Tools alone are not enough;
 `xcodebuild` will say so. `make check` deliberately needs neither, because most
 changes here are to the rebranding rather than to the app.
 
 The first build rsyncs and patches a private copy of GOROOT into `.cache/go`,
 which takes a while and is then reused.
+
+If Command Line Tools is your default, select Xcode just for the build:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer make build
+```
 
 ## What works, and what does not
 
@@ -64,8 +71,9 @@ Unblocking all of it needs, in order: an Apple Developer Program membership; an
 approved Network Extension entitlement request; a registered
 `group.io.ztarc.ZTARC` app group; a Developer ID Application certificate; and
 ZTARC provisioning profiles. `scripts/build-app.sh` already reads the identity,
-team and profile from the environment, so switching over is setting variables,
-not restructuring.
+team and the app/extension profiles from the environment. See
+[`docs/apple-signing.md`](docs/apple-signing.md) for the manual Apple account
+steps and signed-build variables. Each target needs its own provisioning profile.
 
 ## How the rebranding works
 
@@ -79,7 +87,7 @@ fragile layer that can express the change.**
 | `brand/overrides/` | whole files | `Info.plist`, entitlements — anything where what matters is what is *absent* |
 | `brand/assets/` | artwork | app icon, menu bar icons, logo, accent colour |
 
-Plus `scripts/strip-ios.py`, which removes the two iOS targets from the Xcode
+Plus `scripts/strip-ios.py`, which removes the iOS app, tunnel and Live Activity targets from the Xcode
 project structurally rather than as a patch, because a diff against a 1145-line
 generated `project.pbxproj` would conflict on every upstream bump. It walks the
 object graph and keeps what is reachable, so it stays correct when upstream
@@ -133,7 +141,7 @@ every other check reads text and an image is bytes.
 | VPN profile name | `Pangolin` | `ZTARC` |
 | Support dir | `~/Library/Application Support/Pangolin` | `…/ZTARC` |
 | Config | `pangolin.json` | `ztarc.json` |
-| Default server | `app.pangolin.net` | `console.ztarc.io` |
+| Add Account | Choose a hosted or self-hosted server | Starts device login at `https://console.ztarc.io` |
 | Links | docs / terms / privacy | source code only |
 | Auto-update | Sparkle, upstream's feed and key | disabled |
 | Platforms | macOS + iOS | macOS |
@@ -165,7 +173,7 @@ looking for, and what breaks without it.
 
 ```sh
 make version          # brand/version.env is the source of truth
-git tag v0.11.1.1
+git tag v0.14.0.2
 git push --tags
 ```
 
@@ -173,6 +181,29 @@ CI refuses a tag that disagrees with `brand/version.env`, and refuses a build
 whose submodule pin disagrees with the `UPSTREAM` it claims. A release whose
 page, filename and `Info.plist` state three different numbers is worse than no
 release; to publish a fix on the same upstream base, bump `BUILD` first.
+
+## 0.14.0.1 upstream update
+
+Pinned to [`mac-0.14.0`](https://github.com/fosrl/apple/releases/tag/mac-0.14.0),
+commit `f15ec64e5dfa9aa6d82040094c0a3aacaa3feac6`. The embedded dependencies are
+Newt 1.19.0 and Olm 1.10.2; upstream's Makefile passes Olm's own version to the
+core separately from the app version.
+
+The updated account and Settings UI, logs, exit-node handling, on-demand
+activation, launch at login and App Intents follow upstream. The CLI install
+shortcut and downloader are removed because ZTARC has no CLI distribution.
+The companion socket uses the separate ZTARC account store and keychain.
+Automatic updates remain disabled.
+
+The ad-hoc build now compiles with Xcode signing disabled, then signs the
+embedded framework, extension and app and verifies the bundle. The Go archive
+uses the app's deployment target, including in cgo's cache key, so building on a
+newer macOS does not silently raise the minimum supported OS.
+
+Local universal app and DMG builds passed on 21 November 2026. See
+[`docs/macos-0.14.0.1-validation.md`](docs/macos-0.14.0.1-validation.md) for the
+checks, artifact checksum and pending signed-device acceptance. This update
+does not resolve the signing and tunnel limitation described above.
 
 ## Known gaps
 

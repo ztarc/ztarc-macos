@@ -73,11 +73,19 @@ REQUIRED=(
 "PacketTunnel/macOS/PacketTunnel.entitlements|$BRAND_APP_GROUP|the extension and an installed Pangolin client would share one container"
 "PacketTunnel/macOS/Info.plist|$BRAND_MACH_SERVICE|macOS requires NEMachServiceName to be prefixed by an app group the extension is entitled to; otherwise the extension cannot be reached, with no error that names the cause"
 "$BRAND_NAME/Shared/ConfigManager.swift|defaultHostname = \"$BRAND_SERVER_URL\"|the login window would default to the upstream vendor's hosted service"
+"$BRAND_NAME/macOS/UI/Settings/AddAccountSheet.swift|initialHostname [?][?] ConfigManager[.]defaultHostname|new accounts must use the console and renewals must use their original server"
+"$BRAND_NAME/macOS/UI/Settings/AddAccountSheet.swift|loginWithDeviceAuth[(]hostnameOverride: loginHostname[)]|the selected console or renewal server must reach device login"
 "$BRAND_NAME/Shared/TunnelManager.swift|localizedDescription = \"$BRAND_NAME\"|System Settings > VPN would list the connection under the upstream name"
 "$BRAND_NAME/Shared/TunnelManager.swift|serverAddress = \"$BRAND_NAME\"|the VPN configuration would carry the upstream name"
 "$BRAND_NAME/macOS/${BRAND_NAME}App.swift|startingUpdater: false|Sparkle would start and poll a feed we do not control, signed with a key we do not hold"
 "$BRAND_NAME/macOS/UI/MenuBarView.swift|Source Code|the tray menu would not offer the source, which AGPL-3 obliges us to do"
-"$BRAND_NAME/macOS/UI/Preferences/AboutContentView.swift|Source Code|the About tab would not offer the source, which AGPL-3 obliges us to do"
+"$BRAND_NAME/macOS/UI/Settings/AboutContentView.swift|Source Code|the About tab would not offer the source, which AGPL-3 obliges us to do"
+"$BRAND_NAME/macOS/UI/MenuBarView.swift|$BRAND_SOURCE_URL|the menu's source offer would point to the wrong repository"
+"$BRAND_NAME/macOS/UI/Settings/AboutContentView.swift|$BRAND_SOURCE_URL|the About source offer would point to the wrong repository"
+"$BRAND_NAME/macOS/CLISecretsServer.swift|AccountStoreLocation.url|the companion socket would no longer follow the isolated ZTARC account store"
+"$BRAND_NAME/Shared/Logging/${BRAND_NAME}Log.swift|$BRAND_BUNDLE_ID|the shared logger would retain the upstream subsystem"
+"$BRAND_NAME/Shared/AppIntents/${BRAND_NAME}AppShortcuts.swift|Connect $BRAND_NAME|Shortcuts would show the upstream product name"
+"Makefile|main.olmVersionOverride=|the core would report the app version instead of its embedded Olm version"
 "$BRAND_NAME/Shared/ConfigManager.swift|$BRAND_CONFIG_FILE|the client would read and write the upstream client's config file"
 "$BRAND_NAME.xcodeproj/project.pbxproj|ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;|the build would look for an app icon that staging deleted, and ship with none"
 "$BRAND_NAME.xcodeproj/project.pbxproj|OTHER_LDFLAGS = \"-lpangolin\";|the Go core is built as libpangolin.a and linked by name; renaming the flag looks harmless and fails at link time with 'library not found'"
@@ -102,7 +110,14 @@ FORBIDDEN=(
 "$BRAND_NAME.xcodeproj/project.pbxproj|PangoliniOS|the iOS targets were not stripped"
 "$BRAND_NAME.xcodeproj/project.pbxproj|PacketTunneliOS|the iOS targets were not stripped"
 "$BRAND_NAME/macOS/UI/MenuBarView.swift|Terms of Service|ztarc.io has no such page; the entry would go nowhere"
-"$BRAND_NAME/macOS/UI/LoginView.swift|Privacy Policy|the login window would ask the user to agree to a document that does not exist"
+"$BRAND_NAME/macOS/UI/Settings/AddAccountSheet.swift|Privacy Policy|the login window would ask the user to agree to a document that does not exist"
+"$BRAND_NAME/macOS/UI/Settings/AddAccountSheet.swift|legalNotice|the login consent notice was not removed"
+"$BRAND_NAME/macOS/UI/Settings/AddAccountSheet.swift|serverStep|the server picker has returned to Add Account"
+"$BRAND_NAME/macOS/UI/Settings/AddAccountSheet.swift|Self-hosted or dedicated|Add Account would prompt for a server"
+"$BRAND_NAME/macOS/UI/Settings/AboutContentView.swift|Terms of Service|the About tab would link to a document ZTARC does not host"
+"$BRAND_NAME/macOS/UI/MenuBarView.swift|CLIInstaller|the menu would still invoke the upstream CLI downloader"
+"$BRAND_NAME/macOS/${BRAND_NAME}App.swift|CLIInstallWindow|the upstream CLI install window would still be registered"
+"$BRAND_NAME.xcodeproj/project.pbxproj|${BRAND_NAME}LiveActivity|the iOS widget target or source group survived"
 "$BRAND_NAME/macOS/UI/OnboardingFlowView.swift|Terms of Service|onboarding would record the user's agreement to a document that does not exist"
 )
 
@@ -137,7 +152,7 @@ if ! plutil -lint "$PBX" >/dev/null 2>&1; then
     note "$BRAND_NAME.xcodeproj/project.pbxproj does not parse as a property list"
 else
     python3 - "$PBX" <<'PY' || fail=1
-import plistlib, re, subprocess, sys
+import pathlib, plistlib, re, subprocess, sys
 path = sys.argv[1]
 d = plistlib.loads(subprocess.run(
     ["plutil", "-convert", "xml1", "-o", "-", path],
@@ -153,7 +168,7 @@ if names != ["PacketTunnel", "ZTARC"]:
           file=sys.stderr)
     ok = False
 
-dangling = sorted({m for m in re.findall(r"\b[0-9A-F]{24}\b", open(path).read())
+dangling = sorted({m for m in re.findall(r"\b[0-9A-Z]{24}\b", open(path).read())
                    if m not in objects and m != root_id})
 if dangling:
     print("  ✗ project references object ids that do not exist: %s" % dangling,
@@ -174,6 +189,19 @@ for o in objects.values():
                   file=sys.stderr)
             ok = False
 
+# A renamed Swift type can still compile in the app while its stale filename
+# in an extension's exclusion list makes Xcode compile it in the wrong target.
+source_root = pathlib.Path(path).parent.parent
+for group in objects.values():
+    if group.get("isa") != "PBXFileSystemSynchronizedRootGroup":
+        continue
+    for exception_id in group.get("exceptions", []):
+        for member in objects[exception_id].get("membershipExceptions", []):
+            if not (source_root / group["path"] / member).exists():
+                print("  ✗ synchronized group exclusion names a missing file: %s/%s"
+                      % (group["path"], member), file=sys.stderr)
+                ok = False
+
 sys.exit(0 if ok else 1)
 PY
 fi
@@ -192,8 +220,9 @@ if ! grep -qE '"red"[[:space:]]*:[[:space:]]*"0\.913' "$DST/$BRAND_NAME/Assets.x
     note "the accent colour is not the ZTARC ember (#E95C2C); the asset overlay did not land"
 fi
 
-for d in "$BRAND_NAME/iOS" "PacketTunnel/iOS"; do
-    [ -e "$DST/$d" ] && note "$d still exists; the iOS sources were not removed"
+for d in "$BRAND_NAME/iOS" "PacketTunnel/iOS" "PangolinLiveActivity" "$BRAND_NAME/Shared/LiveActivity" \
+         "$BRAND_NAME/macOS/CLIInstaller.swift" "$BRAND_NAME/macOS/UI/CLIInstallWindow.swift"; do
+    [ -e "$DST/$d" ] && note "$d still exists; the staging removal did not land"
 done
 if ls "$DST/$BRAND_NAME.xcodeproj/xcshareddata/xcschemes/" 2>/dev/null | grep -qi ios; then
     note "an iOS scheme survived; xcodebuild -list would advertise a scheme nobody can build"

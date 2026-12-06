@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Remove the iOS targets from a staged Pangolin.xcodeproj.
 
-ZTARC ships a macOS client. Upstream's project carries four targets, two of them
-iOS, and leaving them in means the forbidden-word audit has to allowlist their
+ZTARC ships a macOS client. Upstream's project also carries iOS app, tunnel and
+widget targets, and leaving them in means the audit has to allowlist their
 names, `xcodebuild -list` advertises schemes nobody can build, and every reader
 has to know which half of the project is live.
 
 This is done structurally rather than as a patch on purpose. project.pbxproj is
-1145 lines of generated text; a diff against it conflicts on every upstream bump,
+generated text; a diff against it conflicts on every upstream bump,
 for changes that have nothing to do with us. Walking the object graph instead
 stays correct as long as the two targets are still called what they are called.
 
@@ -38,9 +38,10 @@ import re
 import subprocess
 import sys
 
-TARGETS_TO_REMOVE = ("PangoliniOS", "PacketTunneliOS")
+TARGETS_TO_REMOVE = ("PangoliniOS", "PacketTunneliOS", "PangolinLiveActivity")
 
-ID_RE = re.compile(r"^[0-9A-F]{24}$")
+# Upstream also uses mnemonic ids containing LA/PT, not just hexadecimal ids.
+ID_RE = re.compile(r"^[0-9A-Z]{24}$")
 # Xcode leaves a token unquoted when it is this shape, and quotes it otherwise.
 # Reproducing that exactly keeps brand/rules.sed rules written against upstream's
 # text matching the text we emit.
@@ -131,12 +132,21 @@ def main(path):
     root = objects[plist["rootObject"]]
 
     doomed = set()
+    mac_groups = set()
+    ios_groups = set()
     for target_id in list(root["targets"]):
         target = objects.get(target_id)
         if target and target.get("name") in TARGETS_TO_REMOVE:
             doomed.add(target_id)
             if "productReference" in target:
                 doomed.add(target["productReference"])
+            ios_groups.update(target.get("fileSystemSynchronizedGroups", []))
+        elif target:
+            mac_groups.update(target.get("fileSystemSynchronizedGroups", []))
+
+    # The widget's source group is also referenced by the main group. Remove
+    # groups owned only by deleted targets so that mark-and-sweep can collect it.
+    doomed.update(ios_groups - mac_groups)
 
     if len(doomed) == 0:
         sys.exit(
@@ -164,7 +174,7 @@ def main(path):
         if obj.get("isa") == "PBXFileSystemSynchronizedBuildFileExceptionSet":
             obj["membershipExceptions"] = [
                 m for m in obj.get("membershipExceptions", [])
-                if not m.startswith("iOS/")
+                if not m.startswith(("iOS/", "Shared/LiveActivity/"))
             ]
 
     live = reachable_from(plist["rootObject"], objects)
@@ -178,7 +188,7 @@ def main(path):
     mentioned = set()
     referenced_ids(plist, objects, mentioned)
     dangling = {
-        m for m in re.findall(r"\b[0-9A-F]{24}\b", emit(plist))
+        m for m in re.findall(r"\b[0-9A-Z]{24}\b", emit(plist))
         if m not in objects and m != plist["rootObject"]
     }
     if dangling:

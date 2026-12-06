@@ -1,0 +1,320 @@
+Start Add Account on the ZTARC console and retry without a server picker.
+Renewals retain the existing account server and browser approval flow.
+
+diff --git a/Pangolin/macOS/UI/Settings/AddAccountSheet.swift b/Pangolin/macOS/UI/Settings/AddAccountSheet.swift
+--- a/Pangolin/macOS/UI/Settings/AddAccountSheet.swift
++++ b/Pangolin/macOS/UI/Settings/AddAccountSheet.swift
+@@ -2,25 +2,15 @@
+ import SwiftUI
+ 
+ /// Logs in to a Pangolin server with device login, shown as a sheet on the
+-/// Accounts section. The user picks a server, approves the code in their
+-/// browser, and the new account becomes active.
++/// Accounts section. Login starts immediately and is approved in the browser.
+ struct AddAccountSheet: View {
+     @ObservedObject var authManager: AuthManager
+     let accountManager: AccountManager
+-    /// Server to log in to right away, e.g. to renew a locked account. When nil,
+-    /// the sheet asks which server to use.
++    /// The existing account server when renewing a login.
+     let initialHostname: String?
+ 
+     @Environment(\.dismiss) private var dismiss
+ 
+-    private enum Server: Hashable {
+-        case cloud
+-        case selfHosted
+-    }
+-
+-    @State private var server: Server = .cloud
+-    @State private var selfHostedURL = ""
+-    @State private var loginHostname: String?
+     @State private var loginTask: Task<Void, Never>?
+     @State private var isLoggingIn = false
+     @State private var didSucceed = false
+@@ -28,19 +18,7 @@
+     @State private var hasOpenedBrowser = false
+     @State private var didCopyCode = false
+ 
+-    private static let cloudHostname = ConfigManager.defaultHostname
+-
+-    init(authManager: AuthManager, accountManager: AccountManager, initialHostname: String?) {
+-        self.authManager = authManager
+-        self.accountManager = accountManager
+-        self.initialHostname = initialHostname
+-        // Renewing opens on the code step, rather than flashing the server choice
+-        // until the login starts.
+-        if let initialHostname {
+-            _isLoggingIn = State(initialValue: true)
+-            _loginHostname = State(initialValue: initialHostname)
+-        }
+-    }
++    private var loginHostname: String { initialHostname ?? ConfigManager.defaultHostname }
+ 
+     var body: some View {
+         VStack(spacing: 0) {
+@@ -57,7 +35,9 @@
+         }
+         .frame(width: 440)
+         .animation(.smooth(duration: 0.3), value: step)
+-        .onAppear(perform: prepare)
++        .onAppear {
++            if loginTask == nil && errorMessage == nil && !didSucceed { startLogin() }
++        }
+         .onDisappear {
+             if !didSucceed { cancelLogin() }
+         }
+@@ -69,35 +49,29 @@
+     // MARK: - Steps
+ 
+     private enum Step: Hashable {
+-        case server
+-        /// Starting a login the user picked the server for.
+         case starting
+-        /// Starting a login to a known account, before there's a code.
+-        case loading
++        case failed(String)
+         case code(String)
+         case success
+     }
+ 
+     private var step: Step {
+         if didSucceed { return .success }
+-        guard isLoggingIn else { return .server }
+-        if let code = authManager.deviceAuthCode { return .code(code) }
+-        return initialHostname != nil ? .loading : .starting
++        if let errorMessage { return .failed(errorMessage) }
++        if isLoggingIn, let code = authManager.deviceAuthCode { return .code(code) }
++        return .starting
+     }
+ 
+     @ViewBuilder
+     private var content: some View {
+         switch step {
+-        case .server:
+-            serverStep
+         case .starting:
+             startingStep
+-        case .loading:
+-            // Just a spinner, like the menu while it loads. It turns into the
+-            // code if the login starts, or the server choice if it can't.
+-            ProgressView()
+-                .controlSize(.large)
+-                .frame(maxWidth: .infinity, minHeight: 200)
++        case .failed(let message):
++            VStack(alignment: .leading, spacing: 12) {
++                header(title: "Unable to Log In", subtitle: displayHost(loginHostname))
++                errorLabel(message)
++            }
+         case .code(let code):
+             codeStep(code: code)
+         case .success:
+@@ -105,42 +79,9 @@
+         }
+     }
+ 
+-    private var serverStep: some View {
+-        VStack(alignment: .leading, spacing: 16) {
+-            header(
+-                title: "Add Account",
+-                subtitle: "Log in to Pangolin Cloud or to your own Pangolin server.")
+-
+-            Picker("Server", selection: $server) {
+-                serverOption(title: "Pangolin Cloud", detail: "app.pangolin.net")
+-                    .tag(Server.cloud)
+-                serverOption(title: "Self-hosted or dedicated", detail: "Your organization's Pangolin server")
+-                    .tag(Server.selfHosted)
+-            }
+-            .pickerStyle(.radioGroup)
+-            .labelsHidden()
+-
+-            if server == .selfHosted {
+-                TextField(
+-                    "Server URL", text: $selfHostedURL,
+-                    // Verbatim, or the URL is styled as a link.
+-                    prompt: Text(verbatim: "https://pangolin.example.com")
+-                )
+-                .textFieldStyle(.roundedBorder)
+-                .padding(.leading, 20)
+-            }
+-
+-            if let errorMessage {
+-                errorLabel(errorMessage)
+-            }
+-
+-            legalNotice
+-        }
+-    }
+-
+     private var startingStep: some View {
+         VStack(alignment: .leading, spacing: 16) {
+-            header(title: "Add Account", subtitle: "Contacting \(displayHost(loginHostname))…")
++            header(title: initialHostname == nil ? "Add Account" : "Log In Again", subtitle: "Contacting \(displayHost(loginHostname))…")
+             HStack {
+                 Spacer()
+                 ProgressView()
+@@ -212,12 +153,6 @@
+     @ViewBuilder
+     private var buttons: some View {
+         HStack(spacing: 12) {
+-            if isLoggingIn && initialHostname == nil && !didSucceed {
+-                Button("Back") {
+-                    cancelLogin()
+-                }
+-            }
+-
+             Spacer()
+ 
+             if didSucceed {
+@@ -233,13 +168,12 @@
+                 }
+                 .keyboardShortcut(.cancelAction)
+ 
+-                if !isLoggingIn {
+-                    Button("Continue") {
+-                        continueLogin()
++                if errorMessage != nil {
++                    Button("Try Again") {
++                        startLogin()
+                     }
+                     .keyboardShortcut(.defaultAction)
+                     .buttonStyle(.borderedProminent)
+-                    .disabled(server == .selfHosted && normalizedSelfHostedURL == nil)
+                 }
+             }
+         }
+@@ -257,17 +191,6 @@
+                 .foregroundStyle(.secondary)
+                 .fixedSize(horizontal: false, vertical: true)
+         }
+-    }
+-
+-    private func serverOption(title: String, detail: String) -> some View {
+-        VStack(alignment: .leading, spacing: 1) {
+-            Text(title)
+-                .font(.system(size: 13))
+-            Text(detail)
+-                .font(.system(size: 11))
+-                .foregroundStyle(.secondary)
+-        }
+-        .padding(.vertical, 2)
+     }
+ 
+     private func codeCharacter(_ character: Character) -> some View {
+@@ -293,78 +216,23 @@
+             .fixedSize(horizontal: false, vertical: true)
+     }
+ 
+-    private var legalNotice: some View {
+-        HStack(spacing: 4) {
+-            Text("By continuing, you agree to the")
+-            Link(destination: URL(string: "https://pangolin.net/tos")!) {
+-                Text("Terms of Service").underline()
+-            }
+-            Text("and")
+-            Link(destination: URL(string: "https://pangolin.net/privacy")!) {
+-                Text("Privacy Policy").underline()
+-            }
+-        }
+-        .font(.system(size: 11))
+-        .foregroundStyle(.secondary)
+-    }
+-
+-    // MARK: - Login
+-
+-    private func prepare() {
+-        if let initialHostname {
+-            // Renewing a known account: skip the server choice.
+-            if initialHostname == Self.cloudHostname {
+-                server = .cloud
+-            } else {
+-                server = .selfHosted
+-                selfHostedURL = initialHostname
+-            }
+-            startLogin(hostname: initialHostname)
+-            return
+-        }
+-
+-        // Offer the active self-hosted server, handy for adding a second user.
+-        if let hostname = accountManager.activeAccount?.hostname, hostname != Self.cloudHostname {
+-            selfHostedURL = hostname
+-        }
+-    }
+-
+-    /// The self-hosted URL with a scheme and without trailing slashes, or nil if empty.
+-    private var normalizedSelfHostedURL: String? {
+-        var url = selfHostedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+-        guard !url.isEmpty else { return nil }
+-        if !url.hasPrefix("http://") && !url.hasPrefix("https://") {
+-            url = "https://" + url
+-        }
+-        return url.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+-    }
+-
+-    private func continueLogin() {
+-        switch server {
+-        case .cloud:
+-            startLogin(hostname: Self.cloudHostname)
+-        case .selfHosted:
+-            guard let hostname = normalizedSelfHostedURL else { return }
+-            startLogin(hostname: hostname)
+-        }
+-    }
+-
+-    private func startLogin(hostname: String) {
+-        if loginTask != nil { cancelLogin() }
++    private func startLogin() {
++        guard loginTask == nil else { return }
+         errorMessage = nil
+-        loginHostname = hostname
+         hasOpenedBrowser = false
++        didCopyCode = false
+         isLoggingIn = true
+ 
+         loginTask = Task {
+             do {
+-                try await authManager.loginWithDeviceAuth(hostnameOverride: hostname)
++                try await authManager.loginWithDeviceAuth(hostnameOverride: loginHostname)
+                 didSucceed = true
+                 isLoggingIn = false
+                 try? await Task.sleep(for: .seconds(1))
+                 dismiss()
+             } catch {
+                 guard !Task.isCancelled else { return }
++                loginTask = nil
+                 isLoggingIn = false
+                 errorMessage = Self.message(for: error)
+             }
+@@ -382,10 +250,10 @@
+     }
+ 
+     private func openBrowserOnce(code: String) {
+-        guard !hasOpenedBrowser, let hostname = loginHostname else { return }
++        guard isLoggingIn, !hasOpenedBrowser else { return }
+         hasOpenedBrowser = true
+ 
+-        var url = "\(hostname)/auth/login/device?code=\(code.replacingOccurrences(of: "-", with: ""))"
++        var url = "\(loginHostname)/auth/login/device?code=\(code.replacingOccurrences(of: "-", with: ""))"
+         // When renewing an account, prefill its user on the login page.
+         if initialHostname != nil, let email = accountManager.activeAccount?.email, !email.isEmpty {
+             url += "&user=\(email.addingFormURLEncoding)"
+@@ -396,8 +264,8 @@
+     private func reopenBrowser() {
+         if let url = authManager.deviceAuthLoginURL {
+             open(url)
+-        } else if let hostname = loginHostname {
+-            open("\(hostname)/auth/login/device")
++        } else {
++            open("\(loginHostname)/auth/login/device")
+         }
+     }
+ 
+@@ -416,7 +284,6 @@
+         NSWorkspace.shared.open(url)
+     }
+ 
+-    private func displayHost(_ hostname: String?) -> String {
+-        guard let hostname else { return "the server" }
++    private func displayHost(_ hostname: String) -> String {
+         return URL(string: hostname)?.host ?? hostname
+     }

@@ -6,7 +6,8 @@
 *.py text eol=lf
 Makefile text eol=lf
 *.sed text eol=lf
-*.patch text eol=lf
+# Patch context preserves upstream whitespace, including whitespace-only lines.
+*.patch text eol=lf whitespace=-blank-at-eol
 *.env text eol=lf
 
 # Binary assets, so git never tries to translate them.

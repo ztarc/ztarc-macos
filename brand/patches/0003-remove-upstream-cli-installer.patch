@@ -1,0 +1,95 @@
+Remove the upstream CLI installer entry and window.
+There is no ZTARC CLI distribution. Rewriting the downloader strings would
+request nonexistent release assets, or install a different vendor's CLI.
+The isolated companion socket remains available for a future compatible CLI.
+scripts/rebrand.sh removes the two installer source files after this patch.
+
+diff --git a/Pangolin/macOS/UI/MenuBarView.swift b/Pangolin/macOS/UI/MenuBarView.swift
+--- a/Pangolin/macOS/UI/MenuBarView.swift
++++ b/Pangolin/macOS/UI/MenuBarView.swift
+@@ -293,8 +293,7 @@
+                 checkForUpdates: {
+                     dismissMenu()
+                     updater.checkForUpdates()
+-                },
+-                installCLI: openCLIInstallWindow)
++                })
+         }
+     }
+ 
+@@ -651,8 +650,6 @@
+     }
+ 
+     private func handleMenuOpen() async {
+-        CLIInstaller.shared.refreshInstalled()
+-
+         // Accessory menu bar apps often never become active, so didBecomeActive
+         // does not refresh the on-demand start blob. Opening the menu does.
+         await tunnelManager.refreshProviderConfigurationIfOnDemandEnabled()
+@@ -751,16 +748,6 @@
+         presentWindow(
+             id: "settings",
+             matches: { $0.identifier?.rawValue == "settings" || titles.contains($0.title) })
+-    }
+-
+-    private func openCLIInstallWindow() {
+-        CLIInstaller.shared.resetForPresentation()
+-        presentWindow(
+-            id: CLIInstallWindow.windowID,
+-            matches: {
+-                $0.identifier?.rawValue == CLIInstallWindow.windowID
+-                    || $0.title == CLIInstallWindow.windowTitle
+-            })
+     }
+ 
+     /// Opens or raises one of the app's windows and makes it key.
+@@ -1092,8 +1079,6 @@
+     @ObservedObject var checkForUpdatesViewModel: CheckForUpdatesViewModel
+     let openURL: (String) -> Void
+     let checkForUpdates: () -> Void
+-    let installCLI: () -> Void
+-    @ObservedObject private var cliInstaller = CLIInstaller.shared
+ 
+     private var appVersion: String {
+         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
+@@ -1125,11 +1110,6 @@
+             checkForUpdates()
+         }
+         .disabled(!checkForUpdatesViewModel.canCheckForUpdates)
+-        if !cliInstaller.isInstalled {
+-            MenuItem(title: cliInstaller.isInstalling ? "Installing CLI…" : "Install Pangolin CLI…") {
+-                installCLI()
+-            }
+-            .disabled(cliInstaller.isInstalling)
+-        }
++
+     }
+ }
+diff --git a/Pangolin/macOS/PangolinApp.swift b/Pangolin/macOS/PangolinApp.swift
+--- a/Pangolin/macOS/PangolinApp.swift
++++ b/Pangolin/macOS/PangolinApp.swift
+@@ -96,8 +96,8 @@
+ 
+     /// Login, settings, and onboarding windows that should keep the app in the Dock.
+     private static func hasVisibleAppWindow() -> Bool {
+-        let knownIds: Set<String> = ["settings", "onboarding", CLIInstallWindow.windowID]
+-        var knownTitles: Set<String> = ["Pangolin Setup", CLIInstallWindow.windowTitle]
++        let knownIds: Set<String> = ["settings", "onboarding"]
++        var knownTitles: Set<String> = ["Pangolin Setup"]
+         knownTitles.formUnion(SettingsSection.allCases.map(\.rawValue))
+ 
+         return NSApp.windows.contains { window in
+@@ -303,13 +303,6 @@
+         .defaultSize(width: 560, height: 520)
+         .windowResizability(.contentSize)
+ 
+-        // Install CLI Window
+-        Window(CLIInstallWindow.windowTitle, id: CLIInstallWindow.windowID) {
+-            CLIInstallWindow(installer: CLIInstaller.shared)
+-        }
+-        .windowResizability(.contentSize)
+-        .defaultPosition(.center)
+-
+         // Settings Window
+         WindowGroup("Settings", id: "settings") {
+             SettingsWindow(
